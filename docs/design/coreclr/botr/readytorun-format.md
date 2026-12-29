@@ -1396,24 +1396,32 @@ call sites whose signatures have a Wasm lowering use virtual stub dispatch: the 
 the import cell, or for shared generic code through a `DispatchStubAddrSlot` dictionary entry,
 whose value is that portable entrypoint. The runtime publishes it into the import cell when
 `ExternalMethodFixupWorker` first resolves the call, and allocates it when it fills the dictionary
-entry. The thunk compares the receiver's method table with the entries of the per-cell cache and
-forwards the call to the cached target portable entrypoint on a hit. On a miss it saves its
-arguments in a frame on the linear stack and calls the resolver helper, which resolves the target
-with `VirtualDispatchHelpers.VirtualFunctionPointer_Dynamic` and stores the result in an empty
-cache entry unless the receiver's type is collectible. Entries are never replaced, so once the
-cache is full, other receiver types keep resolving through the helper. The thunk key excludes the generic context argument: interface call
-sites never pass it, even when the slot's body is a shared default interface method.
+entry. The thunk compares the receiver's method table with the type cached in the portable
+entrypoint, then probes a direct-mapped resolve cache shared by all interface-dispatch portable
+entrypoints. On a hit it forwards the call to the cached target portable entrypoint. On a miss it
+saves its arguments in a frame on the linear stack and calls the resolver helper, which resolves the
+target with `VirtualDispatchHelpers.VirtualFunctionPointer_Dynamic`. The first receiver type a call
+site resolves stays in its portable entrypoint; later types go to the resolve cache, where a
+conflicting entry is overwritten. Collectible receivers and interfaces are never cached, and
+multithreaded builds leave both caches empty. The thunk key excludes the generic context argument:
+interface call sites never pass it, even when the slot's body is a shared default interface method.
 
-The 52-byte interface-dispatch portable entrypoint has this layout:
+The 32-byte interface-dispatch portable entrypoint has this layout:
 
 | Offset | Size | Field |
 |---:|---:|---|
 | 0 | 4 | `ID` thunk table index |
 | 4 | 4 | Resolver helper table index |
-| 8 | 32 | Four cache entries, each a method table pointer followed by a target portable entrypoint |
-| 40 | 4 | Portable entrypoint of `VirtualDispatchHelpers.VirtualFunctionPointer_Dynamic` |
-| 44 | 4 | Interface type handle |
-| 48 | 4 | Interface method handle |
+| 8 | 4 | Method table pointer of the cached receiver type, or 0 |
+| 12 | 4 | Target portable entrypoint for the cached receiver type |
+| 16 | 4 | Portable entrypoint of `VirtualDispatchHelpers.VirtualFunctionPointer_Dynamic` |
+| 20 | 4 | Interface type handle |
+| 24 | 4 | Interface method handle |
+| 28 | 4 | Pointer to the shared resolve cache |
+
+The resolve cache has 1,024 entries of 16 bytes: receiver method table, interface type handle,
+interface method handle and target portable entrypoint. The entry's byte offset is
+`((methodTable << 1) ^ (methodHandle << 2)) & 0x3FF0`.
 
 Unboxing stub keys use only structural Wasm result and parameter types:
 
