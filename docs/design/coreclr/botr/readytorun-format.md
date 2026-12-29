@@ -1404,8 +1404,9 @@ entrypoints. On a hit it forwards the call to the cached target portable entrypo
 saves its arguments in a frame on the linear stack and calls the resolver helper, which resolves the
 target with `VirtualDispatchHelpers.VirtualFunctionPointer_Dynamic`. The first receiver type a call
 site resolves stays in its portable entrypoint; later types go to the resolve cache, where a
-conflicting entry is overwritten. Collectible receivers and interfaces are never cached, and
-multithreaded builds leave both caches empty. The thunk key excludes the generic context argument:
+conflicting entry is overwritten. Collectible receivers and interfaces are never cached. Multithreaded
+runtimes would leave both caches empty, so crossgen2 doesn't use `ID` thunks when it targets one
+(`--target-single-threaded:false`). The thunk key excludes the generic context argument:
 interface call sites never pass it, even when the slot's body is a shared default interface method.
 
 The 32-byte interface-dispatch portable entrypoint has this layout:

@@ -179,7 +179,7 @@ namespace ILCompiler
                 }
             }
 
-            if (context.Target.Architecture == TargetArchitecture.Wasm32)
+            if (context.Target.Architecture == TargetArchitecture.Wasm32 && context.TargetIsSingleThreaded)
             {
                 // The VM calls this method when an interface dispatch cell misses.
                 helpers.Add(context.SystemModule

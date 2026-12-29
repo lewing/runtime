@@ -3032,7 +3032,9 @@ namespace Internal.JitInterface
         // TODO-WASM64: generate interface dispatch thunks for wasm64.
         private bool CanUseWasmInterfaceDispatchCell(MethodDesc targetMethod, MethodDesc methodForSignature)
         {
+            // The runtime doesn't fill the caches behind the thunk in multithreaded builds, so every call would miss.
             return _compilation.NodeFactory.Target.Architecture == TargetArchitecture.Wasm32 &&
+                _compilation.TypeSystemContext.TargetIsSingleThreaded &&
                 targetMethod.OwningType.IsInterface &&
                 !targetMethod.HasInstantiation &&
                 !MethodSignatureIsUnstable(targetMethod.Signature, out _) &&

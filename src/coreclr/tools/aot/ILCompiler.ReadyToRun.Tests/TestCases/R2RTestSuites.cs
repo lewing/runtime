@@ -2250,6 +2250,54 @@ public class R2RTestSuites
         }
     }
 
+    [ConditionalTheory(typeof(TestPaths), nameof(TestPaths.IsWasmTarget))]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WasmInterfaceDispatch(bool singleThreaded)
+    {
+        var wasmInterfaceDispatch = new CompiledAssembly
+        {
+            AssemblyName = nameof(WasmInterfaceDispatch),
+            SourceResourceNames = ["Webcil/WasmInterfaceDispatch.cs"],
+        };
+
+        new R2RTestRunner(_output).Run(new R2RTestCase(
+            nameof(WasmInterfaceDispatch),
+            [
+                new(nameof(WasmInterfaceDispatch), [new CrossgenAssembly(wasmInterfaceDispatch)])
+                {
+                    Options = [Crossgen2Option.Optimize],
+                    AdditionalArgs = [$"--target-single-threaded:{singleThreaded}"],
+                    OutputFileExtension = ".wasm",
+                    Validate = Validate,
+                },
+            ]));
+
+        void Validate(ReadyToRunReader reader)
+        {
+            var signatureFormattingOptions = new SignatureFormattingOptions();
+            List<string> signatures = reader.ImportSections
+                .SelectMany(section => section.Entries)
+                .Select(entry => entry.Signature.ToString(signatureFormattingOptions))
+                .ToList();
+
+            AssertDispatch("IWasmInterfaceDispatch.Single(", usesCell: singleThreaded);
+            AssertDispatch(".SingleGeneric(", usesCell: singleThreaded);
+
+            // These calls share one lookup of their target, which a cell can't provide.
+            AssertDispatch("IWasmInterfaceDispatch.Hoisted(", usesCell: false);
+            AssertDispatch("IWasmInterfaceDispatch.Shared(", usesCell: false);
+
+            Assert.Equal(singleThreaded, R2RAssert.HasStringThunkWithPrefix(reader, "ID", out _));
+
+            void AssertDispatch(string method, bool usesCell)
+            {
+                string signature = Assert.Single(signatures, signature => signature.Contains(method, StringComparison.Ordinal));
+                Assert.EndsWith(usesCell ? "(VIRTUAL_ENTRY)" : "(METHOD_HANDLE)", signature);
+            }
+        }
+    }
+
     [ConditionalFact(typeof(TestPaths), nameof(TestPaths.IsWasmTarget))]
     public void WasmVirtualDispatch()
     {
