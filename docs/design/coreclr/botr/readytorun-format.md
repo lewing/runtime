@@ -1391,10 +1391,12 @@ The 12-byte virtual-dispatch portable entrypoint has this layout:
 | 6 | 2 | Offset from that indirection to the target slot |
 | 8 | 4 | Pointer to the original import portable entrypoint |
 
-An `ID` thunk receives an interface-dispatch portable entrypoint as its final argument. Interface
-call sites whose signatures have a Wasm lowering use virtual stub dispatch: the call goes through
-the import cell, or for shared generic code through a `DispatchStubAddrSlot` dictionary entry,
-whose value is that portable entrypoint. The runtime publishes it into the import cell when
+An `ID` thunk receives an interface-dispatch portable entrypoint as its final argument. The JIT
+imports interface calls as calls through the result of `CORINFO_HELP_VIRTUAL_FUNC_PTR`, which it can
+hoist or share between calls. After those optimizations, call sites that still compute their own
+target use virtual stub dispatch if their signature has a Wasm lowering: the call goes through the
+import cell, or for shared generic code through a `DispatchStubAddrSlot` dictionary entry, whose
+value is that portable entrypoint. The runtime publishes it into the import cell when
 `ExternalMethodFixupWorker` first resolves the call, and allocates it when it fills the dictionary
 entry. The thunk compares the receiver's method table with the type cached in the portable
 entrypoint, then probes a direct-mapped resolve cache shared by all interface-dispatch portable

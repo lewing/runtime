@@ -6905,6 +6905,9 @@ public:
     bool fgVNBasedIntrinsicExpansionForCall_ReadUtf8(BasicBlock** pBlock, Statement* stmt, GenTreeCall* call);
 
     PhaseStatus fgLateCastExpansion();
+#ifdef TARGET_WASMARCH
+    PhaseStatus fgConvertInterfaceLookups();
+#endif
     bool fgLateCastExpansionForCall(BasicBlock** pBlock, Statement* stmt, GenTreeCall* call);
 
     PhaseStatus fgInsertGCPolls();

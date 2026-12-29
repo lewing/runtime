@@ -705,6 +705,27 @@ var_types Compiler::impImportCall(OPCODE                  opcode,
                     (sig->sigInst.methInstCount == 0))
                 {
                     call->AsCall()->gtCallMoreFlags |= GTF_CALL_M_R2R_INTERFACE_LDVIRTFTN;
+
+                    // The EE may also provide a dispatch cell for the call. Leave it on the lookup helper for
+                    // fgConvertInterfaceLookups: IAT_VALUE marks the address of a cell, and IAT_PPVALUE the import of
+                    // a generic lookup that returns one.
+                    if (opts.OptimizationEnabled() && fptr->IsHelperCall(CORINFO_HELP_VIRTUAL_FUNC_PTR))
+                    {
+                        const CORINFO_LOOKUP& cell        = callInfo->stubLookup;
+                        CORINFO_CONST_LOOKUP& entryPoint  = fptr->AsCall()->gtEntryPoint;
+                        if (!cell.lookupKind.needsRuntimeLookup)
+                        {
+                            entryPoint.addr       = cell.constLookup.addr;
+                            entryPoint.accessType = IAT_VALUE;
+                        }
+                        else if (cell.lookupKind.runtimeLookupKind != CORINFO_LOOKUP_NOT_SUPPORTED)
+                        {
+                            assert(cell.runtimeLookup.indirections == CORINFO_USEHELPER);
+                            assert(cell.runtimeLookup.helperEntryPoint.accessType == IAT_PVALUE);
+                            entryPoint.addr       = cell.runtimeLookup.helperEntryPoint.addr;
+                            entryPoint.accessType = IAT_PPVALUE;
+                        }
+                    }
                 }
 
                 // Wasm virtual calls that cannot use a pregenerated dispatch thunk (including the

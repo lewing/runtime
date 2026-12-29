@@ -2557,15 +2557,20 @@ namespace Internal.JitInterface
                     }
                 }
             }
-            // Generic virtual calls and Wasm interface calls whose signatures cannot be
-            // represented by a pre-generated dispatch thunk use the function-pointer helper.
-            // TODO-WASM64: generate interface dispatch thunks for wasm64.
+            // All virtual calls which take method instantiations must
+            // currently be implemented by an indirect call via a runtime-lookup
+            // function pointer. Wasm interface calls start out that way too, so that the JIT can share or hoist
+            // the lookup. It turns lookups that stay at their call into dispatch cell calls.
             else if (targetMethod.HasInstantiation ||
                 (_compilation.NodeFactory.Target.IsWasm &&
-                    originalMethod.OwningType.IsInterface &&
-                    (_compilation.NodeFactory.Target.Architecture != TargetArchitecture.Wasm32 ||
-                        !WasmLowering.TryGetInterfaceDispatchSignature((MethodDesc)GetRuntimeDeterminedObjectForToken(ref pResolvedToken), out _))))
+                    targetMethod.OwningType.IsInterface))
             {
+                if (pResult->exactContextNeedsRuntimeLookup &&
+                    CanUseWasmInterfaceDispatchCell(targetMethod, (MethodDesc)GetRuntimeDeterminedObjectForToken(ref pResolvedToken)))
+                {
+                    ComputeRuntimeLookupForSharedGenericToken(DictionaryEntryKind.DispatchStubAddrSlot, ref pResolvedToken, null, originalMethod, HandleToObject(callerHandle), ref pResult->codePointerOrStubLookup);
+                }
+
                 if (!targetMethod.HasInstantiation)
                 {
                     // If it is also a default interface method call, it should go through instantiating stub.
@@ -2897,6 +2902,21 @@ namespace Internal.JitInterface
                     VerifyMethodSignatureIsStable(targetMethod.Signature);
                     break;
 
+                case CORINFO_CALL_KIND.CORINFO_VIRTUALCALL_LDVIRTFTN when _compilation.NodeFactory.Target.IsWasm:
+                    // Wasm calls CORINFO_HELP_VIRTUAL_FUNC_PTR directly instead of through a dynamic helper cell.
+                    // Offer a dispatch cell instead, which only ends up in the image if the JIT uses it.
+                    if (!pResult->codePointerOrStubLookup.lookupKind.needsRuntimeLookup)
+                    {
+                        pResult->codePointerOrStubLookup.constLookup =
+                            !pResult->exactContextNeedsRuntimeLookup && CanUseWasmInterfaceDispatchCell(targetMethod, targetMethod)
+                            ? CreateConstLookupToSymbol(
+                                _compilation.SymbolNodeFactory.DispatchCell(
+                                    ComputeMethodWithToken(targetMethod, ref resolvedToken, constrainedType: null, unboxing: false),
+                                    MethodBeingCompiled))
+                            : default;
+                    }
+                    break;
+
                 case CORINFO_CALL_KIND.CORINFO_VIRTUALCALL_LDVIRTFTN:
                     if (!pResult->exactContextNeedsRuntimeLookup)
                     {
@@ -3004,6 +3024,19 @@ namespace Internal.JitInterface
 
             return !_compilation.NodeFactory.Resolver.GetModuleTokenForType(
                 ecmaTypeDefinition, allowDynamicallyCreatedReference: true, throwIfNotFound: false).IsNull;
+        }
+
+        /// <summary>
+        /// Returns whether an interface call can go through a Wasm interface dispatch (<c>ID</c>) thunk.
+        /// </summary>
+        // TODO-WASM64: generate interface dispatch thunks for wasm64.
+        private bool CanUseWasmInterfaceDispatchCell(MethodDesc targetMethod, MethodDesc methodForSignature)
+        {
+            return _compilation.NodeFactory.Target.Architecture == TargetArchitecture.Wasm32 &&
+                targetMethod.OwningType.IsInterface &&
+                !targetMethod.HasInstantiation &&
+                !MethodSignatureIsUnstable(targetMethod.Signature, out _) &&
+                WasmLowering.TryGetInterfaceDispatchSignature(methodForSignature, out _);
         }
 
         private void ComputeRuntimeLookupForSharedGenericToken(

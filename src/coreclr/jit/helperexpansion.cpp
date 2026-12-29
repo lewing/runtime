@@ -2900,3 +2900,294 @@ bool Compiler::fgExpandStackArrayAllocation(BasicBlock* block, Statement* stmt, 
 
     return true;
 }
+
+#ifdef TARGET_WASMARCH
+namespace
+{
+// How a method uses a local that holds the method handle argument of interface lookups.
+struct MethodHandleLocal
+{
+    void*    m_cell             = nullptr; // Import of the generic lookup for the dispatch cell
+    unsigned m_convertibleReads = 0;       // Reads by lookups that can use the cell
+    unsigned m_reads            = 0;
+    bool     m_isValid          = true;
+};
+
+//------------------------------------------------------------------------------
+// GetInterfaceLookupToConvert: Find the interface lookup of a call that can go through a dispatch cell.
+//
+// Arguments:
+//    comp - Compiler instance
+//    call - The call
+//
+// Returns:
+//    The helper call that computes the target of "call" from the same receiver, or nullptr.
+//
+GenTreeCall* GetInterfaceLookupToConvert(Compiler* comp, GenTreeCall* call)
+{
+    // If CSE shared the helper's result or hoisting moved it, the target is a local or defines one.
+    if ((call->gtCallType != CT_INDIRECT) || (call->gtControlExpr == nullptr) ||
+        !call->gtControlExpr->IsHelperCall(CORINFO_HELP_VIRTUAL_FUNC_PTR))
+    {
+        return nullptr;
+    }
+
+    GenTreeCall* const lookup = call->gtControlExpr->AsCall();
+    if (lookup->gtEntryPoint.addr == nullptr)
+    {
+        return nullptr;
+    }
+
+    // The thunk dispatches on the receiver of the call, so it must be the object the helper would have used.
+    GenTree* const lookupObj = lookup->gtArgs.GetThisArg()->GetNode();
+    GenTree* const callObj   = call->gtArgs.GetThisArg()->GetNode();
+    if (!lookupObj->OperIs(GT_LCL_VAR))
+    {
+        return nullptr;
+    }
+
+    if (callObj->OperIs(GT_LCL_VAR) && (callObj->AsLclVar()->GetLclNum() == lookupObj->AsLclVar()->GetLclNum()))
+    {
+        return lookup;
+    }
+
+    if (comp->vnStore != nullptr)
+    {
+        const ValueNum lookupObjVN = comp->optConservativeNormalVN(lookupObj);
+        if ((lookupObjVN != ValueNumStore::NoVN) && (lookupObjVN == comp->optConservativeNormalVN(callObj)))
+        {
+            return lookup;
+        }
+    }
+
+    return nullptr;
+}
+
+//------------------------------------------------------------------------------
+// SetCellLookup: Make a generic lookup of a method handle return the dispatch cell of the method instead.
+//
+void SetCellLookup(GenTree* handleLookup, void* cellImport)
+{
+    assert(handleLookup->IsHelperCall(CORINFO_HELP_READYTORUN_GENERIC_HANDLE));
+
+    CORINFO_CONST_LOOKUP entryPoint;
+    entryPoint.accessType = IAT_PVALUE;
+    entryPoint.addr       = cellImport;
+    handleLookup->AsCall()->setEntryPoint(entryPoint);
+    handleLookup->gtVNPair.SetBoth(ValueNumStore::NoVN);
+}
+} // namespace
+
+//------------------------------------------------------------------------------
+// fgConvertInterfaceLookups: Call through a dispatch cell where a ReadyToRun interface lookup is still
+//    evaluated at its call, i.e. replace the target of
+//
+//    call [CORINFO_HELP_VIRTUAL_FUNC_PTR(obj, cls, method)](obj, ...)
+//
+// with
+//
+//    call [*cell](obj, ...)
+//
+// The interface dispatch thunk that the cell refers to finds the target from the receiver. This runs after hoisting
+// and CSE, which can share the result of the helper but not of a dispatch thunk.
+//
+// Returns:
+//    PhaseStatus indicating what, if anything, was changed.
+//
+PhaseStatus Compiler::fgConvertInterfaceLookups()
+{
+    if (!IsReadyToRun() || opts.OptimizationDisabled())
+    {
+        return PhaseStatus::MODIFIED_NOTHING;
+    }
+
+    typedef JitHashTable<unsigned, JitSmallPrimitiveKeyFuncs<unsigned>, MethodHandleLocal> LocalMap;
+    LocalMap locals(getAllocator(CMK_Generic));
+
+    // In shared code the cell comes from a generic lookup that takes the place of a handle lookup. If hoisting or CSE
+    // left the method handle in a local, its definition can produce the cell if nothing else reads the local.
+    bool hasLookup = false;
+    for (BasicBlock* const block : Blocks())
+    {
+        for (Statement* const stmt : block->NonPhiStatements())
+        {
+            if ((stmt->GetRootNode()->gtFlags & GTF_CALL) == 0)
+            {
+                continue;
+            }
+
+            for (GenTree* const tree : stmt->TreeList())
+            {
+                hasLookup |= tree->IsHelperCall(CORINFO_HELP_VIRTUAL_FUNC_PTR);
+
+                GenTreeCall* const lookup =
+                    tree->IsCall() ? GetInterfaceLookupToConvert(this, tree->AsCall()) : nullptr;
+                if ((lookup == nullptr) || (lookup->gtEntryPoint.accessType != IAT_PPVALUE))
+                {
+                    continue;
+                }
+
+                GenTree* const methodHnd =
+                    lookup->gtArgs.FindWellKnownArg(WellKnownArg::RuntimeMethodHandle)->GetNode()->gtEffectiveVal();
+                if (methodHnd->OperIs(GT_LCL_VAR))
+                {
+                    MethodHandleLocal* const info =
+                        locals.LookupPointerOrAdd(methodHnd->AsLclVar()->GetLclNum(), MethodHandleLocal());
+                    info->m_isValid &= (info->m_cell == nullptr) || (info->m_cell == lookup->gtEntryPoint.addr);
+                    info->m_cell = lookup->gtEntryPoint.addr;
+                    info->m_convertibleReads++;
+                }
+            }
+        }
+    }
+
+    if (!hasLookup)
+    {
+        return PhaseStatus::MODIFIED_NOTHING;
+    }
+
+    if (locals.GetCount() != 0)
+    {
+        for (BasicBlock* const block : Blocks())
+        {
+            for (Statement* const stmt : block->Statements())
+            {
+                for (GenTree* const tree : stmt->TreeList())
+                {
+                    MethodHandleLocal* const info =
+                        tree->OperIsAnyLocal() ? locals.LookupPointer(tree->AsLclVarCommon()->GetLclNum()) : nullptr;
+                    if (info == nullptr)
+                    {
+                        continue;
+                    }
+
+                    if (tree->OperIs(GT_LCL_VAR))
+                    {
+                        info->m_reads++;
+                    }
+                    else if (!tree->OperIs(GT_STORE_LCL_VAR) || !tree->AsLclVar()->Data()->IsHelperCall(
+                                                                    CORINFO_HELP_READYTORUN_GENERIC_HANDLE))
+                    {
+                        info->m_isValid = false;
+                    }
+                }
+            }
+        }
+
+        for (LocalMap::Node* const node : LocalMap::KeyValueIteration(&locals))
+        {
+            MethodHandleLocal& info = node->GetValueRef();
+            info.m_isValid &= (info.m_reads == info.m_convertibleReads) && !lvaGetDesc(node->GetKey())->lvIsParam;
+        }
+    }
+
+    auto isCellLocal = [&locals](GenTree* tree) {
+        MethodHandleLocal* const info =
+            tree->OperIsAnyLocal() ? locals.LookupPointer(tree->AsLclVarCommon()->GetLclNum()) : nullptr;
+        return (info != nullptr) && info->m_isValid;
+    };
+
+    PhaseStatus result = PhaseStatus::MODIFIED_NOTHING;
+    for (BasicBlock* const block : Blocks())
+    {
+        for (Statement* const stmt : block->NonPhiStatements())
+        {
+            if ((stmt->GetRootNode()->gtFlags & GTF_CALL) == 0)
+            {
+                continue;
+            }
+
+            bool converted = false;
+            for (GenTree* const tree : stmt->TreeList())
+            {
+                if (tree->OperIs(GT_STORE_LCL_VAR) && isCellLocal(tree))
+                {
+                    SetCellLookup(tree->AsLclVar()->Data(),
+                                  locals.LookupPointer(tree->AsLclVar()->GetLclNum())->m_cell);
+                    result = PhaseStatus::MODIFIED_EVERYTHING;
+                    continue;
+                }
+
+                GenTreeCall* const lookup =
+                    tree->IsCall() ? GetInterfaceLookupToConvert(this, tree->AsCall()) : nullptr;
+                if (lookup == nullptr)
+                {
+                    continue;
+                }
+
+                GenTree* const cls = lookup->gtArgs.GetUserArgByIndex(1)->GetNode();
+                GenTree* const methodHnd =
+                    lookup->gtArgs.FindWellKnownArg(WellKnownArg::RuntimeMethodHandle)->GetNode();
+
+                // The remaining lookup may rely on a null check of the generic context in one that goes away, and an
+                // unused argument may define a local.
+                GenTree* cellAddr    = nullptr;
+                GenTree* sideEffects = nullptr;
+                if (lookup->gtEntryPoint.accessType == IAT_VALUE)
+                {
+                    cellAddr = gtNewIconHandleNode((size_t)lookup->gtEntryPoint.addr, GTF_ICON_FTN_ADDR);
+                    gtExtractSideEffList(methodHnd, &sideEffects, GTF_SIDE_EFFECT);
+                    gtExtractSideEffList(cls, &sideEffects, GTF_SIDE_EFFECT);
+                }
+                else if (isCellLocal(methodHnd->gtEffectiveVal()))
+                {
+                    cellAddr = methodHnd;
+                    gtExtractSideEffList(cls, &sideEffects, GTF_SIDE_EFFECT);
+                }
+                else if (cls->IsHelperCall(CORINFO_HELP_READYTORUN_GENERIC_HANDLE))
+                {
+                    SetCellLookup(cls, lookup->gtEntryPoint.addr);
+                    cellAddr = cls;
+                    gtExtractSideEffList(methodHnd, &sideEffects, GTF_SIDE_EFFECT);
+                }
+                else if (methodHnd->IsHelperCall(CORINFO_HELP_READYTORUN_GENERIC_HANDLE))
+                {
+                    SetCellLookup(methodHnd, lookup->gtEntryPoint.addr);
+                    cellAddr = methodHnd;
+                    gtExtractSideEffList(cls, &sideEffects, GTF_SIDE_EFFECT);
+                }
+                else
+                {
+                    // The cell would add a lookup instead of replacing one.
+                    JITDUMP("Not converting interface lookup [%06u], both handles are shared\n", dspTreeID(lookup));
+                    continue;
+                }
+
+                JITDUMP("Converting interface lookup [%06u] of call [%06u]\n", dspTreeID(lookup), dspTreeID(tree));
+
+                // The runtime redirects cells, so this load is not invariant.
+                GenTree* target = gtNewIndir(TYP_I_IMPL, cellAddr, GTF_IND_NONFAULTING);
+                if (sideEffects != nullptr)
+                {
+                    target = gtNewOperNode(GT_COMMA, TYP_I_IMPL, sideEffects, target);
+                }
+
+                // A null receiver matches no cached type, and the resolver behind the thunk throws for it.
+                tree->AsCall()->gtControlExpr = target;
+                tree->gtFlags &= ~GTF_CALL_NULLCHECK;
+                converted = true;
+            }
+
+            if (converted)
+            {
+                gtUpdateStmtSideEffects(stmt);
+                gtSetStmtInfo(stmt);
+                fgSetStmtSeq(stmt);
+                result = PhaseStatus::MODIFIED_EVERYTHING;
+            }
+
+            // Lowering must not mistake the cell for the entry point of a helper that keeps its call.
+            for (GenTree* const tree : stmt->TreeList())
+            {
+                if (tree->IsHelperCall(CORINFO_HELP_VIRTUAL_FUNC_PTR))
+                {
+                    tree->AsCall()->gtEntryPoint.addr       = nullptr;
+                    tree->AsCall()->gtEntryPoint.accessType = IAT_VALUE;
+                }
+            }
+        }
+    }
+
+    return result;
+}
+#endif // TARGET_WASMARCH

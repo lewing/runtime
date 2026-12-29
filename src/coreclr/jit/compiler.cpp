@@ -4937,6 +4937,11 @@ void Compiler::compCompile(void** methodCodePtr, uint32_t* methodCodeSize, JitFl
     //
     DoPhase(this, PHASE_CREATE_FUNCLETS, &Compiler::fgCreateFunclets);
 
+#ifdef TARGET_WASMARCH
+    // Call through dispatch cells where hoisting and CSE left an interface lookup at its call
+    DoPhase(this, PHASE_CONVERT_INTERFACE_LOOKUPS, &Compiler::fgConvertInterfaceLookups);
+#endif
+
     // Expand casts
     DoPhase(this, PHASE_EXPAND_CASTS, &Compiler::fgLateCastExpansion);
 

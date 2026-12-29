@@ -7890,6 +7890,14 @@ unsigned Compiler::gtSetEvalOrder(GenTree* tree)
             {
                 costEx += 11 * IND_COST_EX;
             }
+#ifdef TARGET_WASMARCH
+            // Interface lookups probe a hash table. Those that stay at their call become cheap dispatch cell calls after
+            // hoisting and CSE.
+            else if (IsReadyToRun() && call->IsHelperCall(CORINFO_HELP_VIRTUAL_FUNC_PTR))
+            {
+                costEx += 11 * IND_COST_EX;
+            }
+#endif // TARGET_WASMARCH
             break;
 
 #if defined(FEATURE_HW_INTRINSICS)
