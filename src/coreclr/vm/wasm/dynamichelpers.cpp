@@ -6,8 +6,10 @@
 #include "cgensys.h"
 #include "readytorun.h"
 #include "readytoruninfo.h"
+#include "asmconstants.h"
 #include "jitinterface.h"
 #include "loaderallocator.hpp"
+#include "helpers.hpp"
 
 extern "C" SIZE_T STDCALL DynamicHelperWorker(TransitionBlock * pTransitionBlock, TADDR * pCell, DWORD sectionIndex, Module * pModule, INT frameFlags);
 
@@ -61,6 +63,16 @@ extern "C" void DynamicHelper_GenericDictionaryLookup_Method_3();
 extern "C" void DynamicHelper_GenericDictionaryLookup_Class_UseHelper();
 extern "C" void DynamicHelper_GenericDictionaryLookup_Method_UseHelper();
 
+#ifdef TARGET_WASM
+extern "C" void DynamicHelper_InterfaceDispatch_Resolve();
+
+static_assert(offsetof(VirtualFunctionPointerArgs, classHnd) == 0);
+static_assert(
+    offsetof(WasmInterfaceDispatchPortableEntryPoint, MethodHandle) -
+        offsetof(WasmInterfaceDispatchPortableEntryPoint, ClassHandle) ==
+    offsetof(VirtualFunctionPointerArgs, methodHnd) - offsetof(VirtualFunctionPointerArgs, classHnd));
+#endif // TARGET_WASM
+
 extern "C" PCODE g_pMethodWithSlotAndModule;
 extern "C" PCODE g_pClassWithSlotAndModule;
 
@@ -80,6 +92,54 @@ extern "C" TADDR __attribute__((naked)) CallDictionaryLookupHelper(TADDR stackPo
          "return\n");
 }
 #endif
+
+#ifdef TARGET_WASM
+PCODE DynamicHelpers::CreateInterfaceDispatchHelper_Wasm(LoaderAllocator * pAllocator, TypeHandle ownerType, int methodSlot)
+{
+    STANDARD_VM_CONTRACT;
+
+    MethodTable *pOwnerMT = ownerType.GetMethodTable();
+    MethodDesc *pMethod = pOwnerMT->GetMethodDescForSlot(methodSlot);
+    MethodTable *pDeclaringMT = pMethod->GetExactDeclaringType(pOwnerMT);
+    if (pDeclaringMT == nullptr)
+    {
+        COMPlusThrowHR(COR_E_TYPELOAD);
+    }
+
+    pDeclaringMT->EnsureInstanceActive();
+    TypeHandle declaringType(pDeclaringMT);
+    pMethod->PrepareForUseAsAVirtualCallTargetOfANativeImage();
+    PTR_BYTE declarationMap = pMethod->GetGCRefMap();
+    pMethod = MethodDesc::FindOrCreateAssociatedMethodDesc(
+        pMethod, pDeclaringMT, FALSE, pMethod->GetMethodInstantiation(), TRUE);
+    pMethod->PrepareForUseAsAVirtualCallTargetOfANativeImage(declarationMap);
+
+    void *interfaceDispatchThunk = GetInterfaceDispatchThunk(pMethod);
+    if (interfaceDispatchThunk == nullptr)
+    {
+        return (PCODE)NULL;
+    }
+
+    MethodDesc *pVirtualDispatchHelper = CoreLibBinder::GetMethod(METHOD__VIRTUALDISPATCHHELPERS__VIRTUALFUNCTIONPOINTER_DYNAMIC);
+    PCODE resolveTarget = pVirtualDispatchHelper->GetMultiCallableAddrOfCode();
+    MethodDesc::EnsurePortableEntryPointIsCallableFromR2R(resolveTarget);
+
+    AllocMemTracker amTracker;
+    WasmInterfaceDispatchPortableEntryPoint *pData =
+        (WasmInterfaceDispatchPortableEntryPoint *)amTracker.Track(
+            pAllocator->GetHighFrequencyHeap()->AllocMem(S_SIZE_T(sizeof(WasmInterfaceDispatchPortableEntryPoint))));
+    ZeroMemory(pData, sizeof(*pData));
+    pData->Target = (PCODE)interfaceDispatchThunk;
+    pData->ResolverHelper = (PCODE)DynamicHelper_InterfaceDispatch_Resolve;
+    pData->ResolveTarget = resolveTarget;
+    pData->ClassHandle = declaringType.AsTAddr();
+    pData->MethodHandle = (TADDR)pMethod;
+
+    PCODE result = (PCODE)pData;
+    amTracker.SuppressRelease();
+    return result;
+}
+#endif // TARGET_WASM
 
 PCODE DynamicHelpers::CreateDictionaryLookupHelper(LoaderAllocator * pAllocator, CORINFO_RUNTIME_LOOKUP * pLookup, DWORD dictionaryIndexAndSlot, Module * pModule)
 {

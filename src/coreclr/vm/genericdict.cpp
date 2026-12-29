@@ -1072,7 +1072,27 @@ Dictionary::PopulateEntry(
                 // The call stub and the indirection cell have the same lifetime as the dictionary itself, i.e.
                 // are allocated in the domain of the dictionary.
 
+#ifdef TARGET_WASM
+                if (ownerType.GetMethodTable()->IsInterface())
+                {
+                    // Crossgen2 emits an interface dispatch thunk for each signature it routes here.
+                    PCODE interfaceDispatchEntryPoint = DynamicHelpers::CreateInterfaceDispatchHelper_Wasm(pDictLoaderAllocator, ownerType, methodSlot);
+                    if (interfaceDispatchEntryPoint == (PCODE)NULL)
+                    {
+                        COMPlusThrowHR(COR_E_BADIMAGEFORMAT);
+                    }
+
+                    PCODE *pDispatchStubCell = (PCODE*)(void*)pDictLoaderAllocator->GetHighFrequencyHeap()->AllocMem(S_SIZE_T(sizeof(PCODE)));
+                    *pDispatchStubCell = interfaceDispatchEntryPoint;
+                    result = (CORINFO_GENERIC_HANDLE)pDispatchStubCell;
+                }
+                else
+                {
+                    result = (CORINFO_GENERIC_HANDLE)GenerateDispatchStubCellEntrySlot(pDictLoaderAllocator, ownerType, methodSlot, NULL);
+                }
+#else
                 result = (CORINFO_GENERIC_HANDLE)GenerateDispatchStubCellEntrySlot(pDictLoaderAllocator, ownerType, methodSlot, NULL);
+#endif
                 break;
             }
 

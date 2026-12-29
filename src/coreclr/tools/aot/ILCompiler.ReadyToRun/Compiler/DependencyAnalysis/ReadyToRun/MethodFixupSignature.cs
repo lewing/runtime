@@ -48,6 +48,7 @@ namespace ILCompiler.DependencyAnalysis.ReadyToRun
             _fixupKind is ReadyToRunFixupKind.MethodEntry or ReadyToRunFixupKind.MethodEntry_ReadyToRun;
 
         public bool IsInstantiatingStub { get; }
+        internal ReadyToRunFixupKind FixupKind => _fixupKind;
 
         public override int ClassCode => 150063499;
 

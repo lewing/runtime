@@ -239,6 +239,17 @@ class Test13C<T> : Test13B<T>
 {
 }
 
+// Test14 -- Interface call from shared generic code, dispatched through a dictionary cell
+sealed class Test14A<T> : IEquatable<Test14A<T>>
+{
+    public bool Equals(Test14A<T> other) => true;
+}
+
+sealed class Test14B<T> : IEquatable<Test14B<T>>
+{
+    public bool Equals(Test14B<T> other) => false;
+}
+
 // Entry points that drive dependency analysis
 static class NonGVMTests
 {
@@ -286,6 +297,9 @@ static class NonGVMTests
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     static Test13A<T> CreateTest13<T>() => new Test13C<T>();
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static bool GenericInterfaceDispatch<T>(T value, T other) where T : IEquatable<T> => value.Equals(other);
 
     static void Run()
     {
@@ -339,5 +353,9 @@ static class NonGVMTests
 
         Func<int> t13 = CreateTest13<int>().Test13Method;
         Console.WriteLine(t13());
+
+        // Test14: interface calls in shared generic code must also mark the slots as used.
+        Console.WriteLine(GenericInterfaceDispatch(new Test14A<int>(), new Test14A<int>()));
+        Console.WriteLine(GenericInterfaceDispatch(new Test14B<int>(), new Test14B<int>()));
     }
 }

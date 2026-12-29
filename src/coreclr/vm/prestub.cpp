@@ -2901,6 +2901,33 @@ static void PatchExternalMethodWithVirtualDispatchPortableEntryPoint(MethodDesc 
         pNewEntry.SuppressRelease();
     }
 }
+
+#ifdef TARGET_WASM
+static void PatchExternalMethodWithInterfaceDispatchPortableEntryPoint(MethodTable * pInterfaceMT, DWORD slot, Module * pModule, TADDR pIndirection)
+{
+    STANDARD_VM_CONTRACT;
+
+    PCODE interfaceDispatchEntryPoint = DynamicHelpers::CreateInterfaceDispatchHelper_Wasm(
+        pModule->GetLoaderAllocator(), TypeHandle(pInterfaceMT), slot);
+    if (interfaceDispatchEntryPoint == (PCODE)NULL)
+    {
+        // Without a thunk the import cell stays on the slower ExternalMethodFixupWorker path.
+        _ASSERTE(!"ExternalMethodFixupWorker: missing Wasm interface dispatch thunk");
+        return;
+    }
+
+    // Every portable entrypoint starts with its target, so a racing thread's published entry
+    // is recognizable and left in place.
+    PCODE *pCell = (PCODE *)pIndirection;
+    PCODE currentEntry = VolatileLoad(pCell);
+    if (*(PCODE *)currentEntry == *(PCODE *)interfaceDispatchEntryPoint)
+    {
+        return;
+    }
+
+    InterlockedCompareExchangeT(pCell, interfaceDispatchEntryPoint, currentEntry);
+}
+#endif // TARGET_WASM
 #endif // FEATURE_PORTABLE_ENTRYPOINTS
 
 //==========================================================================================
@@ -3221,7 +3248,13 @@ EXTERN_C PCODE STDCALL ExternalMethodFixupWorker(
 #endif // FEATURE_VIRTUAL_STUB_DISPATCH
 #ifdef FEATURE_PORTABLE_ENTRYPOINTS
             MethodDesc::EnsurePortableEntryPointIsCallableFromR2R(pCode);
-            if (!pMT->IsInterface())
+            if (pMT->IsInterface())
+            {
+#ifdef TARGET_WASM
+                PatchExternalMethodWithInterfaceDispatchPortableEntryPoint(pMT, slot, pModule, pIndirection);
+#endif // TARGET_WASM
+            }
+            else
             {
                 PatchExternalMethodWithVirtualDispatchPortableEntryPoint(pMD, slot, pModule, pIndirection);
             }

@@ -1609,6 +1609,23 @@ void* GetVirtualDispatchThunk(MethodDesc *pMD)
     return ComputePortableEntryPointThunk(sig, "V", true /* wasmCallingConventionOnly */);
 }
 
+void* GetInterfaceDispatchThunk(MethodDesc *pMD)
+{
+    STANDARD_VM_CONTRACT;
+    _ASSERTE(!pMD->ContainsGenericVariables());
+
+    // Interface call sites never pass a generic context, even when the slot's body is a shared default method.
+    SigTypeContext typeContext(pMD);
+    PCCOR_SIGNATURE pSig;
+    DWORD cbSigSize;
+    pMD->GetSig(&pSig, &cbSigSize);
+    MetaSig sig(pSig, cbSigSize, pMD->GetModule(), &typeContext);
+    if (pMD->IsAsyncMethod())
+        sig.SetIsAsyncCall();
+
+    return ComputePortableEntryPointThunk(sig, "ID", true /* wasmCallingConventionOnly */);
+}
+
 bool WasmMethodReturnsViaRetBuf(MethodDesc* pMD)
 {
     STANDARD_VM_CONTRACT;

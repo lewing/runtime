@@ -391,3 +391,80 @@ DynamicHelper_GenericDictionaryLookup_Method_UseHelper:
         CALL_LOOKUP_HELPER
         return
         end_function
+
+
+#ifdef TARGET_WASM
+// Resolves an interface dispatch cache miss: (sp, object, WasmInterfaceDispatchPortableEntryPoint*) -> target PEP.
+.functype       DynamicHelper_InterfaceDispatch_Resolve (i32, i32, i32) -> (i32)
+.section        .text.DynamicHelper_InterfaceDispatch_Resolve,"",@
+.hidden         DynamicHelper_InterfaceDispatch_Resolve
+.globl          DynamicHelper_InterfaceDispatch_Resolve
+.type           DynamicHelper_InterfaceDispatch_Resolve,@function
+DynamicHelper_InterfaceDispatch_Resolve:
+        .functype       DynamicHelper_InterfaceDispatch_Resolve (i32, i32, i32) -> (i32)
+        .local i32, i32, i32
+        // VirtualFunctionPointer_Dynamic(sp, object, &ClassHandle, ResolveTarget); it throws for a null object.
+        local.get       0
+        local.get       1
+        local.get       2
+        i32.const       OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__ClassHandle
+        i32.add
+        local.get       2
+        i32.load        OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__ResolveTarget
+        local.tee       4
+        local.get       4
+        i32.load        0
+        call_indirect   __indirect_function_table, (i32, i32, i32, i32) -> (i32)
+        local.set       4
+        // The cache entries are written non-atomically, so thread-enabled builds leave the cache empty.
+#ifndef FEATURE_MULTITHREADING
+        // The cache lives as long as the cell, so never cache a receiver type that can unload.
+        local.get       1
+        i32.load        0
+        local.tee       3
+        i32.load        OFFSETOF__MethodTable__m_dwFlags
+        i32.const       MethodTable__enum_flag_Collectible
+        i32.and
+        if
+        local.get       4
+        return
+        end_if
+        // Fill the first empty entry. Once the cache is full, entries are never replaced, so a site
+        // that sees more types keeps hitting for the first four.
+        local.get       2
+        i32.const       OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__Cache
+        i32.add
+        local.set       5
+        block
+        loop
+        local.get       5
+        i32.load        0
+        i32.eqz
+        br_if           1
+        local.get       5
+        i32.const       SIZEOF__WasmInterfaceDispatchCacheEntry
+        i32.add
+        local.tee       5
+        local.get       2
+        i32.const       OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__ResolveTarget
+        i32.add
+        i32.lt_u
+        br_if           0
+        end_loop
+        local.get       4
+        return
+        end_block
+        local.get       5
+        local.get       4
+        i64.extend_i32_u
+        i64.const       32
+        i64.shl
+        local.get       3
+        i64.extend_i32_u
+        i64.or
+        i64.store       0
+#endif
+        local.get       4
+        return
+        end_function
+#endif // TARGET_WASM

@@ -71,5 +71,31 @@ ASMCONSTANTS_C_ASSERT(OFFSETOF__GenericDictionaryDynamicHelperStubData_PortableE
 ASMCONSTANTS_C_ASSERT(OFFSETOF__GenericDictionaryDynamicHelperStubData_PortableEntryPoint__HandleArgs
                     == offsetof(GenericDictionaryDynamicHelperStubData, HandleArgs) + offsetof(GenericDictionaryDynamicHelperStubData_PortableEntryPoint, stubData));
 
+#ifdef TARGET_WASM
+#define OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__Cache         0x08
+ASMCONSTANTS_C_ASSERT(OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__Cache
+                    == offsetof(WasmInterfaceDispatchPortableEntryPoint, Cache));
+
+#define SIZEOF__WasmInterfaceDispatchCacheEntry                           0x08
+ASMCONSTANTS_C_ASSERT(SIZEOF__WasmInterfaceDispatchCacheEntry == sizeof(WasmInterfaceDispatchCacheEntry));
+
+#define OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__ResolveTarget  0x28
+ASMCONSTANTS_C_ASSERT(OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__ResolveTarget
+                    == offsetof(WasmInterfaceDispatchPortableEntryPoint, ResolveTarget));
+// The cache ends where ResolveTarget begins.
+ASMCONSTANTS_C_ASSERT(OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__ResolveTarget
+                    == OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__Cache + 4 * SIZEOF__WasmInterfaceDispatchCacheEntry);
+
+#define OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__ClassHandle    0x2C
+ASMCONSTANTS_C_ASSERT(OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__ClassHandle
+                    == offsetof(WasmInterfaceDispatchPortableEntryPoint, ClassHandle));
+
+#define OFFSETOF__MethodTable__m_dwFlags                                  0x00
+ASMCONSTANTS_C_ASSERT(OFFSETOF__MethodTable__m_dwFlags == offsetof(MethodTable, m_dwFlags));
+
+#define MethodTable__enum_flag_Collectible                                0x00200000
+ASMCONSTANTS_C_ASSERT(MethodTable__enum_flag_Collectible == MethodTable::enum_flag_Collectible);
+#endif // TARGET_WASM
+
 #undef ASMCONSTANTS_RUNTIME_ASSERT
 #undef ASMCONSTANTS_C_ASSERT

@@ -4,6 +4,7 @@
 using System;
 using System.Diagnostics;
 
+using ILCompiler.DependencyAnalysis.Wasm;
 using Internal.JitInterface;
 using Internal.Text;
 using Internal.TypeSystem;
@@ -133,6 +134,19 @@ namespace ILCompiler.DependencyAnalysis.ReadyToRun
 
         protected override void ComputeNonRelocationBasedDependencies(DependencySink sink, NodeFactory factory)
         {
+            if (factory.Target.Architecture == TargetArchitecture.Wasm32 &&
+                _fixupKind == ReadyToRunFixupKind.VirtualEntry &&
+                _methodArgument is not null &&
+                _methodArgument.Method.OwningType.IsInterface)
+            {
+                bool lowered = WasmLowering.TryGetInterfaceDispatchSignature(_methodArgument.Method, out WasmSignature signature);
+                Debug.Assert(lowered, "getCallInfo only emits interface dispatch lookups for lowerable signatures");
+                if (lowered)
+                {
+                    sink.Add(factory.WasmInterfaceDispatchThunk(signature), "Wasm interface dispatch thunk for runtime lookup");
+                }
+            }
+
             if (_fixupKind == ReadyToRunFixupKind.TypeHandle)
             {
                 TypeFixupSignature.AddDependenciesForAsyncStateMachineBox(sink, factory, _typeArgument);

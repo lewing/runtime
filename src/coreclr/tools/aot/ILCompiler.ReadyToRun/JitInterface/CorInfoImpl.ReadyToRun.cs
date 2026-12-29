@@ -2557,12 +2557,14 @@ namespace Internal.JitInterface
                     }
                 }
             }
-            // All virtual calls which take method instantiations must
-            // currently be implemented by an indirect call via a runtime-lookup
-            // function pointer
+            // Generic virtual calls and Wasm interface calls whose signatures cannot be
+            // represented by a pre-generated dispatch thunk use the function-pointer helper.
+            // TODO-WASM64: generate interface dispatch thunks for wasm64.
             else if (targetMethod.HasInstantiation ||
                 (_compilation.NodeFactory.Target.IsWasm &&
-                    targetMethod.OwningType.IsInterface))
+                    originalMethod.OwningType.IsInterface &&
+                    (_compilation.NodeFactory.Target.Architecture != TargetArchitecture.Wasm32 ||
+                        !WasmLowering.TryGetInterfaceDispatchSignature((MethodDesc)GetRuntimeDeterminedObjectForToken(ref pResolvedToken), out _))))
             {
                 if (!targetMethod.HasInstantiation)
                 {

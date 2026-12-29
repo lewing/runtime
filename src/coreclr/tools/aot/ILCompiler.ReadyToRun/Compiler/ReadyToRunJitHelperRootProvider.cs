@@ -179,6 +179,14 @@ namespace ILCompiler
                 }
             }
 
+            if (context.Target.Architecture == TargetArchitecture.Wasm32)
+            {
+                // The VM calls this method when an interface dispatch cell misses.
+                helpers.Add(context.SystemModule
+                    .GetKnownType("System.Runtime.CompilerServices"u8, "VirtualDispatchHelpers"u8)
+                    .GetKnownMethod("VirtualFunctionPointer_Dynamic"u8, null));
+            }
+
             return helpers;
         }
 

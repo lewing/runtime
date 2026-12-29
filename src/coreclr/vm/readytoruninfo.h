@@ -568,6 +568,9 @@ public:
     static PCODE CreateHelperWithTwoArgs(LoaderAllocator * pAllocator, TADDR arg, PCODE target);
     static PCODE CreateHelperWithTwoArgs(LoaderAllocator * pAllocator, TADDR arg, TADDR arg2, PCODE target);
     static PCODE CreateDictionaryLookupHelper(LoaderAllocator * pAllocator, CORINFO_RUNTIME_LOOKUP * pLookup, DWORD dictionaryIndexAndSlot, Module * pModule);
+#ifdef TARGET_WASM
+    static PCODE CreateInterfaceDispatchHelper_Wasm(LoaderAllocator * pAllocator, TypeHandle ownerType, int methodSlot);
+#endif
 };
 
 struct DynamicHelperStubArgs
@@ -592,6 +595,32 @@ struct GenericDictionaryDynamicHelperStubData_PortableEntryPoint
     PCODE HelperFunctionTableIndex;
     GenericDictionaryDynamicHelperStubData stubData;
 };
+
+struct WasmInterfaceDispatchCacheEntry
+{
+    TADDR InstanceType;
+    PCODE Target;
+};
+
+// Portable entrypoint of an R2R interface dispatch cell. Its Target is the interface dispatch (ID) thunk,
+// which probes Cache inline and calls ResolverHelper on a miss.
+struct WasmInterfaceDispatchPortableEntryPoint
+{
+    PCODE Target;
+    PCODE ResolverHelper;
+    WasmInterfaceDispatchCacheEntry Cache[4];
+    PCODE ResolveTarget;
+    // ClassHandle and MethodHandle are passed to ResolveTarget as a VirtualFunctionPointerArgs.
+    TADDR ClassHandle;
+    TADDR MethodHandle;
+};
+
+// Crossgen2's WasmInterfaceDispatchThunkNode hardcodes these offsets.
+static_assert(offsetof(WasmInterfaceDispatchPortableEntryPoint, ResolverHelper) == TARGET_POINTER_SIZE);
+static_assert(offsetof(WasmInterfaceDispatchPortableEntryPoint, Cache) == 2 * TARGET_POINTER_SIZE);
+static_assert(sizeof(WasmInterfaceDispatchCacheEntry) == 2 * TARGET_POINTER_SIZE);
+static_assert(offsetof(WasmInterfaceDispatchCacheEntry, Target) == TARGET_POINTER_SIZE);
+static_assert(sizeof(WasmInterfaceDispatchPortableEntryPoint::Cache) == 4 * sizeof(WasmInterfaceDispatchCacheEntry));
 #endif
 
 class ReadyToRunLoadedImage

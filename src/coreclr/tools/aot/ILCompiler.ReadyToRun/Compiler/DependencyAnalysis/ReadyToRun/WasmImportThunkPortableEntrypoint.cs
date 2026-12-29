@@ -64,6 +64,20 @@ namespace ILCompiler.DependencyAnalysis.ReadyToRun
                 return;
             }
 
+            if (factory.Target.Architecture == TargetArchitecture.Wasm32 &&
+                _import.Signature is MethodFixupSignature { FixupKind: ReadyToRunFixupKind.VirtualEntry } methodFixup &&
+                methodFixup.Method.OwningType.IsInterface)
+            {
+                bool lowered = WasmLowering.TryGetInterfaceDispatchSignature(methodFixup.Method, out WasmSignature signature);
+                Debug.Assert(lowered, "getCallInfo only emits interface dispatch call sites for lowerable signatures");
+                if (lowered)
+                {
+                    sink.Add(factory.WasmInterfaceDispatchThunk(signature), "Wasm interface dispatch thunk for call site");
+                }
+
+                return;
+            }
+
             sink.Add(factory.WasmVirtualDispatchThunk(GetWasmSignature(factory)), "Wasm virtual dispatch thunk for call site");
         }
 

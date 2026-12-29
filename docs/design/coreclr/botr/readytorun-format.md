@@ -1254,11 +1254,12 @@ The string format is:
 Some string-discoverable Wasm stubs use a structural encoding that contains only the lowered
 Wasm result and parameter types.
 
-Virtual dispatch (`V`) thunk lookup uses a separate canonical form based only on the
-lowered Wasm function type:
+Virtual dispatch (`V`) and interface dispatch (`ID`) thunk lookups use a separate canonical
+form based only on the lowered Wasm function type:
 
 ```
 V<wasm-return><wasm-params...>
+ID<wasm-return><wasm-params...>
 ```
 
 The return is `v` for no Wasm result; otherwise each result and parameter is encoded as
@@ -1369,6 +1370,7 @@ thunk categories:
 | `UG` | Unboxing stub that passes the boxed object's MethodTable as the generic context argument |
 | `UM` | Unboxing stub that passes a target MethodDesc as the generic context argument |
 | `V` | Virtual dispatch thunk |
+| `ID` | Interface dispatch thunk |
 
 A `V` thunk receives a dynamically allocated virtual-dispatch portable entrypoint as its final
 argument. The first call uses the signature-specific external-method thunk. When the runtime
@@ -1388,6 +1390,30 @@ The 12-byte virtual-dispatch portable entrypoint has this layout:
 | 4 | 2 | Offset from the method table to the vtable indirection |
 | 6 | 2 | Offset from that indirection to the target slot |
 | 8 | 4 | Pointer to the original import portable entrypoint |
+
+An `ID` thunk receives an interface-dispatch portable entrypoint as its final argument. Interface
+call sites whose signatures have a Wasm lowering use virtual stub dispatch: the call goes through
+the import cell, or for shared generic code through a `DispatchStubAddrSlot` dictionary entry,
+whose value is that portable entrypoint. The runtime publishes it into the import cell when
+`ExternalMethodFixupWorker` first resolves the call, and allocates it when it fills the dictionary
+entry. The thunk compares the receiver's method table with the entries of the per-cell cache and
+forwards the call to the cached target portable entrypoint on a hit. On a miss it saves its
+arguments in a frame on the linear stack and calls the resolver helper, which resolves the target
+with `VirtualDispatchHelpers.VirtualFunctionPointer_Dynamic` and stores the result in an empty
+cache entry unless the receiver's type is collectible. Entries are never replaced, so once the
+cache is full, other receiver types keep resolving through the helper. The thunk key excludes the generic context argument: interface call
+sites never pass it, even when the slot's body is a shared default interface method.
+
+The 52-byte interface-dispatch portable entrypoint has this layout:
+
+| Offset | Size | Field |
+|---:|---:|---|
+| 0 | 4 | `ID` thunk table index |
+| 4 | 4 | Resolver helper table index |
+| 8 | 32 | Four cache entries, each a method table pointer followed by a target portable entrypoint |
+| 40 | 4 | Portable entrypoint of `VirtualDispatchHelpers.VirtualFunctionPointer_Dynamic` |
+| 44 | 4 | Interface type handle |
+| 48 | 4 | Interface method handle |
 
 Unboxing stub keys use only structural Wasm result and parameter types:
 

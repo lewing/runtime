@@ -4387,7 +4387,11 @@ public class R2RTestSuites
         {
             AssertNonGVMImplementationsCompiled(reader);
 
-            Assert.True(R2RAssert.HasStringThunkWithPrefix(reader, "U", out string diag), diag);
+            // Test14: interface dispatch from shared generic code
+            Assert.True(R2RAssert.HasCompiledMethod(reader, "NonGVMTests", "GenericInterfaceDispatch", out string diag, ["__Canon"]), diag);
+            Assert.True(R2RAssert.HasCompiledMethod(reader, "Test14A`1<int>", "Equals", out diag), diag);
+            Assert.True(R2RAssert.HasStringThunkWithPrefix(reader, "ID", out diag), diag);
+            Assert.True(R2RAssert.HasStringThunkWithPrefix(reader, "U", out diag), diag);
             Assert.True(R2RAssert.HasStringThunkWithPrefix(reader, "UG", out diag), diag);
             Assert.True(R2RAssert.HasStringThunk(reader, "UGviiii", out diag), diag);
             Assert.True(R2RAssert.HasStringThunk(reader, "UGvriiii", out diag), diag);

@@ -37,5 +37,24 @@ namespace Internal.JitInterface
 
             return false;
         }
+
+        /// <summary>
+        /// Lowers the signature of an interface call dispatched through an interface dispatch (<c>ID</c>) thunk.
+        /// Returns false when the signature has no Wasm lowering; such call sites use the virtual function pointer helper.
+        /// </summary>
+        internal static bool TryGetInterfaceDispatchSignature(MethodDesc method, out WasmSignature signature)
+        {
+            Debug.Assert(method.OwningType.IsInterface);
+            try
+            {
+                signature = GetSignature(method);
+                return true;
+            }
+            catch (System.NotImplementedException)
+            {
+                signature = default;
+                return false;
+            }
+        }
     }
 }

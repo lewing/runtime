@@ -15,6 +15,7 @@ void* GetPortableEntryPointToInterpreterThunk(MethodDesc *pMD);
 // Look up a pregenerated vtable dispatch thunk for the given MethodDesc.
 // Returns NULL if no thunk is available for the method's signature.
 void* GetVirtualDispatchThunk(MethodDesc *pMD);
+void* GetInterfaceDispatchThunk(MethodDesc *pMD);
 
 // Returns true when the method's result uses the hidden return-buffer form of the Wasm ABI.
 bool WasmMethodReturnsViaRetBuf(MethodDesc* pMD);

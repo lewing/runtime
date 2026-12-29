@@ -490,6 +490,11 @@ namespace ILCompiler.DependencyAnalysis
                 return new WasmVirtualDispatchThunkNode(this, key.Signature);
             });
 
+            _wasmInterfaceDispatchThunks = new NodeCache<WasmVirtualDispatchThunkKey, WasmInterfaceDispatchThunkNode>(key =>
+            {
+                return new WasmInterfaceDispatchThunkNode(this, key.Signature);
+            });
+
             _wasmUnboxingStubs = new NodeCache<WasmUnboxingStubKey, WasmUnboxingStubNode>(key =>
             {
                 return new WasmUnboxingStubNode(this, key.Signature, key.TargetType, key.Kind, key.HasReturnBuffer);
@@ -1107,6 +1112,12 @@ namespace ILCompiler.DependencyAnalysis
         public WasmVirtualDispatchThunkNode WasmVirtualDispatchThunk(WasmSignature wasmSignature)
         {
             return _wasmVirtualDispatchThunks.GetOrAdd(new WasmVirtualDispatchThunkKey(wasmSignature));
+        }
+
+        private NodeCache<WasmVirtualDispatchThunkKey, WasmInterfaceDispatchThunkNode> _wasmInterfaceDispatchThunks;
+        public WasmInterfaceDispatchThunkNode WasmInterfaceDispatchThunk(WasmSignature wasmSignature)
+        {
+            return _wasmInterfaceDispatchThunks.GetOrAdd(new WasmVirtualDispatchThunkKey(wasmSignature));
         }
 
         public void AttachToDependencyGraph(DependencyAnalyzerBase<NodeFactory> graph, ILProvider ilProvider)
