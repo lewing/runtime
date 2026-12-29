@@ -76,19 +76,39 @@ ASMCONSTANTS_C_ASSERT(OFFSETOF__GenericDictionaryDynamicHelperStubData_PortableE
 ASMCONSTANTS_C_ASSERT(OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__Cache
                     == offsetof(WasmInterfaceDispatchPortableEntryPoint, Cache));
 
-#define SIZEOF__WasmInterfaceDispatchCacheEntry                           0x08
-ASMCONSTANTS_C_ASSERT(SIZEOF__WasmInterfaceDispatchCacheEntry == sizeof(WasmInterfaceDispatchCacheEntry));
+#define OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__CachedTarget   0x0C
+ASMCONSTANTS_C_ASSERT(OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__CachedTarget
+                    == offsetof(WasmInterfaceDispatchPortableEntryPoint, Cache) + offsetof(WasmInterfaceDispatchCacheEntry, Target));
 
-#define OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__ResolveTarget  0x28
+#define OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__ResolveTarget  0x10
 ASMCONSTANTS_C_ASSERT(OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__ResolveTarget
                     == offsetof(WasmInterfaceDispatchPortableEntryPoint, ResolveTarget));
-// The cache ends where ResolveTarget begins.
-ASMCONSTANTS_C_ASSERT(OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__ResolveTarget
-                    == OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__Cache + 4 * SIZEOF__WasmInterfaceDispatchCacheEntry);
 
-#define OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__ClassHandle    0x2C
+#define OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__ClassHandle    0x14
 ASMCONSTANTS_C_ASSERT(OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__ClassHandle
                     == offsetof(WasmInterfaceDispatchPortableEntryPoint, ClassHandle));
+
+#define OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__MethodHandle   0x18
+ASMCONSTANTS_C_ASSERT(OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__MethodHandle
+                    == offsetof(WasmInterfaceDispatchPortableEntryPoint, MethodHandle));
+
+#define OFFSETOF__WasmInterfaceDispatchResolveCacheEntry__InstanceType    0x00
+ASMCONSTANTS_C_ASSERT(OFFSETOF__WasmInterfaceDispatchResolveCacheEntry__InstanceType
+                    == offsetof(WasmInterfaceDispatchResolveCacheEntry, InstanceType));
+#define OFFSETOF__WasmInterfaceDispatchResolveCacheEntry__ClassHandle     0x04
+ASMCONSTANTS_C_ASSERT(OFFSETOF__WasmInterfaceDispatchResolveCacheEntry__ClassHandle
+                    == offsetof(WasmInterfaceDispatchResolveCacheEntry, ClassHandle));
+#define OFFSETOF__WasmInterfaceDispatchResolveCacheEntry__MethodHandle    0x08
+ASMCONSTANTS_C_ASSERT(OFFSETOF__WasmInterfaceDispatchResolveCacheEntry__MethodHandle
+                    == offsetof(WasmInterfaceDispatchResolveCacheEntry, MethodHandle));
+#define OFFSETOF__WasmInterfaceDispatchResolveCacheEntry__Target          0x0C
+ASMCONSTANTS_C_ASSERT(OFFSETOF__WasmInterfaceDispatchResolveCacheEntry__Target
+                    == offsetof(WasmInterfaceDispatchResolveCacheEntry, Target));
+
+// Selects an entry's byte offset: (WASM_INTERFACE_DISPATCH_RESOLVE_CACHE_SIZE - 1) * sizeof(entry)
+#define WASM_INTERFACE_DISPATCH_RESOLVE_CACHE_OFFSET_MASK                 0x3FF0
+ASMCONSTANTS_C_ASSERT(WASM_INTERFACE_DISPATCH_RESOLVE_CACHE_OFFSET_MASK
+                    == (WASM_INTERFACE_DISPATCH_RESOLVE_CACHE_SIZE - 1) * sizeof(WasmInterfaceDispatchResolveCacheEntry));
 
 #define OFFSETOF__MethodTable__m_dwFlags                                  0x00
 ASMCONSTANTS_C_ASSERT(OFFSETOF__MethodTable__m_dwFlags == offsetof(MethodTable, m_dwFlags));

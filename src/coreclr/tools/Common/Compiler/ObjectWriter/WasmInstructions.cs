@@ -145,6 +145,9 @@ namespace ILCompiler.ObjectWriter.WasmInstructions
         I32Add = 0x6A,
         I32Sub = 0x6B,
         I32And = 0x71,
+        I32Or = 0x72,
+        I32Xor = 0x73,
+        I32Shl = 0x74,
         I64Eqz = 0x50,
         I64Eq = 0x51,
         I64Add = 0x7C,
@@ -191,6 +194,9 @@ namespace ILCompiler.ObjectWriter.WasmInstructions
                 case WasmExprKind.I32Eq:
                 case WasmExprKind.I32Ne:
                 case WasmExprKind.I32And:
+                case WasmExprKind.I32Or:
+                case WasmExprKind.I32Xor:
+                case WasmExprKind.I32Shl:
                 case WasmExprKind.I64Eq:
                 case WasmExprKind.I64Add:
                 case WasmExprKind.I64Sub:
@@ -878,6 +884,10 @@ namespace ILCompiler.ObjectWriter.WasmInstructions
 
         public static WasmExpr Add => new WasmBinaryExpr(WasmExprKind.I32Add);
         public static WasmExpr Sub => new WasmBinaryExpr(WasmExprKind.I32Sub);
+        public static WasmExpr And => new WasmBinaryExpr(WasmExprKind.I32And);
+        public static WasmExpr Or => new WasmBinaryExpr(WasmExprKind.I32Or);
+        public static WasmExpr Xor => new WasmBinaryExpr(WasmExprKind.I32Xor);
+        public static WasmExpr Shl => new WasmBinaryExpr(WasmExprKind.I32Shl);
 
         // Adds a constant to the i32 on top of the stack. A zero is omitted, and since "x + c" is "x - (-c)",
         // whichever form encodes the constant in fewer SLEB128 bytes is used (e.g. "x - (-64)" rather than "x + 64").

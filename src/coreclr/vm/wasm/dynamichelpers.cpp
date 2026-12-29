@@ -65,6 +65,7 @@ extern "C" void DynamicHelper_GenericDictionaryLookup_Method_UseHelper();
 
 #ifdef TARGET_WASM
 extern "C" void DynamicHelper_InterfaceDispatch_Resolve();
+WasmInterfaceDispatchResolveCacheEntry g_wasmInterfaceDispatchResolveCache[WASM_INTERFACE_DISPATCH_RESOLVE_CACHE_SIZE];
 
 static_assert(offsetof(VirtualFunctionPointerArgs, classHnd) == 0);
 static_assert(
@@ -134,6 +135,7 @@ PCODE DynamicHelpers::CreateInterfaceDispatchHelper_Wasm(LoaderAllocator * pAllo
     pData->ResolveTarget = resolveTarget;
     pData->ClassHandle = declaringType.AsTAddr();
     pData->MethodHandle = (TADDR)pMethod;
+    pData->ResolveCache = g_wasmInterfaceDispatchResolveCache;
 
     PCODE result = (PCODE)pData;
     amTracker.SuppressRelease();

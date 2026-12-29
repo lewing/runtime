@@ -602,25 +602,43 @@ struct WasmInterfaceDispatchCacheEntry
     PCODE Target;
 };
 
+// Entry of the direct-mapped cache shared by all interface dispatch cells. Interface dispatch thunks probe it for
+// receivers that missed in the cell. DynamicHelper_InterfaceDispatch_Resolve overwrites entries in place on a conflict.
+struct WasmInterfaceDispatchResolveCacheEntry
+{
+    TADDR InstanceType;
+    TADDR ClassHandle;
+    TADDR MethodHandle;
+    PCODE Target;
+};
+
+#define WASM_INTERFACE_DISPATCH_RESOLVE_CACHE_SIZE 1024
+extern "C" WasmInterfaceDispatchResolveCacheEntry g_wasmInterfaceDispatchResolveCache[WASM_INTERFACE_DISPATCH_RESOLVE_CACHE_SIZE];
+
 // Portable entrypoint of an R2R interface dispatch cell. Its Target is the interface dispatch (ID) thunk,
-// which probes Cache inline and calls ResolverHelper on a miss.
+// which compares the receiver with the cell's cached type, then probes ResolveCache, and calls ResolverHelper on a miss.
 struct WasmInterfaceDispatchPortableEntryPoint
 {
     PCODE Target;
     PCODE ResolverHelper;
-    WasmInterfaceDispatchCacheEntry Cache[4];
+    WasmInterfaceDispatchCacheEntry Cache;
     PCODE ResolveTarget;
     // ClassHandle and MethodHandle are passed to ResolveTarget as a VirtualFunctionPointerArgs.
     TADDR ClassHandle;
     TADDR MethodHandle;
+    WasmInterfaceDispatchResolveCacheEntry* ResolveCache;
 };
 
-// Crossgen2's WasmInterfaceDispatchThunkNode hardcodes these offsets.
-static_assert(offsetof(WasmInterfaceDispatchPortableEntryPoint, ResolverHelper) == TARGET_POINTER_SIZE);
+// Crossgen2's WasmInterfaceDispatchThunkNode hardcodes these layouts.
+static_assert(offsetof(WasmInterfaceDispatchPortableEntryPoint, ResolverHelper) == 1 * TARGET_POINTER_SIZE);
 static_assert(offsetof(WasmInterfaceDispatchPortableEntryPoint, Cache) == 2 * TARGET_POINTER_SIZE);
-static_assert(sizeof(WasmInterfaceDispatchCacheEntry) == 2 * TARGET_POINTER_SIZE);
+static_assert(offsetof(WasmInterfaceDispatchPortableEntryPoint, ClassHandle) == 5 * TARGET_POINTER_SIZE);
+static_assert(offsetof(WasmInterfaceDispatchPortableEntryPoint, MethodHandle) == 6 * TARGET_POINTER_SIZE);
+static_assert(offsetof(WasmInterfaceDispatchPortableEntryPoint, ResolveCache) == 7 * TARGET_POINTER_SIZE);
 static_assert(offsetof(WasmInterfaceDispatchCacheEntry, Target) == TARGET_POINTER_SIZE);
-static_assert(sizeof(WasmInterfaceDispatchPortableEntryPoint::Cache) == 4 * sizeof(WasmInterfaceDispatchCacheEntry));
+static_assert(offsetof(WasmInterfaceDispatchResolveCacheEntry, ClassHandle) == 1 * TARGET_POINTER_SIZE);
+static_assert(offsetof(WasmInterfaceDispatchResolveCacheEntry, MethodHandle) == 2 * TARGET_POINTER_SIZE);
+static_assert(offsetof(WasmInterfaceDispatchResolveCacheEntry, Target) == 3 * TARGET_POINTER_SIZE);
 #endif
 
 class ReadyToRunLoadedImage

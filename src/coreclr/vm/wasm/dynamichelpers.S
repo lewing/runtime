@@ -395,6 +395,8 @@ DynamicHelper_GenericDictionaryLookup_Method_UseHelper:
 
 #ifdef TARGET_WASM
 // Resolves an interface dispatch cache miss: (sp, object, WasmInterfaceDispatchPortableEntryPoint*) -> target PEP.
+// Locals: 3 = receiver MethodTable, 4 = target, 5 = shared cache entry.
+.size           g_wasmInterfaceDispatchResolveCache, 0x4000
 .functype       DynamicHelper_InterfaceDispatch_Resolve (i32, i32, i32) -> (i32)
 .section        .text.DynamicHelper_InterfaceDispatch_Resolve,"",@
 .hidden         DynamicHelper_InterfaceDispatch_Resolve
@@ -416,54 +418,65 @@ DynamicHelper_InterfaceDispatch_Resolve:
         i32.load        0
         call_indirect   __indirect_function_table, (i32, i32, i32, i32) -> (i32)
         local.set       4
-        // The cache entries are written non-atomically, so thread-enabled builds leave the cache empty.
 #ifndef FEATURE_MULTITHREADING
-        // The cache lives as long as the cell, so never cache a receiver type that can unload.
+        // The caches are written non-atomically, so thread-enabled builds leave them empty. Neither is flushed when
+        // a type unloads, so never cache a collectible receiver or interface.
         local.get       1
         i32.load        0
         local.tee       3
         i32.load        OFFSETOF__MethodTable__m_dwFlags
+        local.get       2
+        i32.load        OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__ClassHandle
+        i32.load        OFFSETOF__MethodTable__m_dwFlags
+        i32.or
         i32.const       MethodTable__enum_flag_Collectible
         i32.and
         if
         local.get       4
         return
         end_if
-        // Fill the first empty entry. Once the cache is full, entries are never replaced, so a site
-        // that sees more types keeps hitting for the first four.
+        // The first receiver type stays in the cell. Later ones go to the shared cache.
         local.get       2
-        i32.const       OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__Cache
-        i32.add
-        local.set       5
-        block
-        loop
-        local.get       5
-        i32.load        0
+        i32.load        OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__Cache
         i32.eqz
-        br_if           1
-        local.get       5
-        i32.const       SIZEOF__WasmInterfaceDispatchCacheEntry
-        i32.add
-        local.tee       5
+        if
         local.get       2
-        i32.const       OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__ResolveTarget
-        i32.add
-        i32.lt_u
-        br_if           0
-        end_loop
+        local.get       3
+        i32.store       OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__Cache
+        local.get       2
+        local.get       4
+        i32.store       OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__CachedTarget
         local.get       4
         return
-        end_block
+        end_if
+        // entry = &cache[((MT >> 3) ^ (MethodHandle >> 2)) & (size - 1)], as a byte offset. The thunk uses the same hash.
+        local.get       3
+        i32.const       1
+        i32.shl
+        local.get       2
+        i32.load        OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__MethodHandle
+        i32.const       2
+        i32.shl
+        i32.xor
+        i32.const       WASM_INTERFACE_DISPATCH_RESOLVE_CACHE_OFFSET_MASK
+        i32.and
+        i32.const       g_wasmInterfaceDispatchResolveCache
+        i32.add
+        local.tee       5
+        local.get       3
+        i32.store       OFFSETOF__WasmInterfaceDispatchResolveCacheEntry__InstanceType
+        local.get       5
+        local.get       2
+        i32.load        OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__ClassHandle
+        i32.store       OFFSETOF__WasmInterfaceDispatchResolveCacheEntry__ClassHandle
+        local.get       5
+        local.get       2
+        i32.load        OFFSETOF__WasmInterfaceDispatchPortableEntryPoint__MethodHandle
+        i32.store       OFFSETOF__WasmInterfaceDispatchResolveCacheEntry__MethodHandle
         local.get       5
         local.get       4
-        i64.extend_i32_u
-        i64.const       32
-        i64.shl
-        local.get       3
-        i64.extend_i32_u
-        i64.or
-        i64.store       0
-#endif
+        i32.store       OFFSETOF__WasmInterfaceDispatchResolveCacheEntry__Target
+#endif // !FEATURE_MULTITHREADING
         local.get       4
         return
         end_function

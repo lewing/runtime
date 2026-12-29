@@ -209,12 +209,21 @@ namespace ILCompiler.DependencyAnalysis.ReadyToRun
             int targetPortableEntrypointLocalIndex = portableEntrypointLocalIndex + 1;
             int methodTableLocalIndex = targetPortableEntrypointLocalIndex + 1;
             int originalStackPointerLocalIndex = methodTableLocalIndex + 1;
+            int resolveCacheEntryLocalIndex = originalStackPointerLocalIndex;
 
             // Layout of the VM's WasmInterfaceDispatchPortableEntryPoint
             const ulong ResolverHelperField = 4;
-            const ulong CacheField = 8;
-            const ulong CacheEntrySize = 8;
-            const int CacheEntryCount = 4;
+            const ulong CachedTypeField = 8;
+            const ulong CachedTargetField = 12;
+            const ulong ClassHandleField = 20;
+            const ulong MethodHandleField = 24;
+            const ulong ResolveCacheField = 28;
+
+            // Layout of the VM's WasmInterfaceDispatchResolveCacheEntry
+            const ulong EntryClassHandleField = 4;
+            const ulong EntryMethodHandleField = 8;
+            const ulong EntryTargetField = 12;
+            const int ResolveCacheOffsetMask = 0x3FF0;
 
             // The thunk is shared by all signatures with this function type, so spill parameters by Wasm type.
             // The GC scans the spills conservatively and pins what they reference, so they need no reload.
@@ -237,35 +246,57 @@ namespace ILCompiler.DependencyAnalysis.ReadyToRun
                 Local.Set(methodTableLocalIndex),
                 I32.Const(0),
                 Local.Set(targetPortableEntrypointLocalIndex),
+
+                // An unused cell holds a null type, which never matches an object's MethodTable.
+                Local.Get(portableEntrypointLocalIndex),
+                I32.Load(CachedTypeField),
+                Local.Get(methodTableLocalIndex),
+                I32.Sub,
+                I32.Eqz,
+                Block.If(WasmBlockType.Empty),
+                Local.Get(portableEntrypointLocalIndex),
+                I32.Load(CachedTargetField),
+                Local.Set(targetPortableEntrypointLocalIndex),
+                Block.Else,
+
+                // Probe the shared cache with the hash DynamicHelper_InterfaceDispatch_Resolve uses to fill it.
+                Local.Get(methodTableLocalIndex),
+                I32.Const(1),
+                I32.Shl,
+                Local.Get(portableEntrypointLocalIndex),
+                I32.Load(MethodHandleField),
+                I32.Const(2),
+                I32.Shl,
+                I32.Xor,
+                I32.Const(ResolveCacheOffsetMask),
+                I32.And,
+                Local.Get(portableEntrypointLocalIndex),
+                I32.Load(ResolveCacheField),
+                I32.Add,
+                Local.Tee(resolveCacheEntryLocalIndex),
+                I32.Load(0),
+                Local.Get(methodTableLocalIndex),
+                I32.Xor,
+                Local.Get(resolveCacheEntryLocalIndex),
+                I32.Load(EntryMethodHandleField),
+                Local.Get(portableEntrypointLocalIndex),
+                I32.Load(MethodHandleField),
+                I32.Xor,
+                I32.Or,
+                Local.Get(resolveCacheEntryLocalIndex),
+                I32.Load(EntryClassHandleField),
+                Local.Get(portableEntrypointLocalIndex),
+                I32.Load(ClassHandleField),
+                I32.Xor,
+                I32.Or,
+                I32.Eqz,
+                Block.If(WasmBlockType.Empty),
+                Local.Get(resolveCacheEntryLocalIndex),
+                I32.Load(EntryTargetField),
+                Local.Set(targetPortableEntrypointLocalIndex),
+                Block.End,
+                Block.End,
             };
-
-            // Unused cache entries hold a null type, which never matches an object's MethodTable.
-            for (int entry = 0; entry < CacheEntryCount; entry++)
-            {
-                ulong entryOffset = CacheField + (ulong)entry * CacheEntrySize;
-                if (entry != 0)
-                {
-                    expressions.Add(Local.Get(targetPortableEntrypointLocalIndex));
-                    expressions.Add(I32.Eqz);
-                    expressions.Add(Block.If(WasmBlockType.Empty));
-                }
-
-                expressions.Add(Local.Get(portableEntrypointLocalIndex));
-                expressions.Add(I32.Load(entryOffset));
-                expressions.Add(Local.Get(methodTableLocalIndex));
-                expressions.Add(I32.Sub);
-                expressions.Add(I32.Eqz);
-                expressions.Add(Block.If(WasmBlockType.Empty));
-                expressions.Add(Local.Get(portableEntrypointLocalIndex));
-                expressions.Add(I32.Load(entryOffset + 4));
-                expressions.Add(Local.Set(targetPortableEntrypointLocalIndex));
-                expressions.Add(Block.End);
-
-                if (entry != 0)
-                {
-                    expressions.Add(Block.End);
-                }
-            }
 
             // On a miss, allocate an unwindable frame (0 marker, then the caller's $sp) holding the spills,
             // and let the resolver find the target and fill the cache.
